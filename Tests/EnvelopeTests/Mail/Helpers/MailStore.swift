@@ -38,12 +38,14 @@ final class MailStore {
             CREATE TABLE mailboxes (ROWID INTEGER PRIMARY KEY, url TEXT);
             CREATE TABLE subjects (ROWID INTEGER PRIMARY KEY, subject TEXT);
             CREATE TABLE addresses (ROWID INTEGER PRIMARY KEY, address TEXT);
+            CREATE TABLE recipients (message INTEGER, address INTEGER);
             CREATE TABLE labels (message_id INTEGER, mailbox_id INTEGER);
             INSERT INTO subjects VALUES (1, 'Budget 100%'), (2, 'Other');
             INSERT INTO addresses VALUES (1, 'alice@example.com'), (2, 'bob@example.com');
             INSERT INTO mailboxes VALUES (1, '\(mailbox.absoluteString)'), (2, '\(version.appendingPathComponent("account/Other.mbox").absoluteString)');
             INSERT INTO messages VALUES (1,1,1,1,100,0,'one@example.com'), (2,2,1,1,200,1,'two@example.com'), (3,1,2,2,300,0,'three@example.com');
             INSERT INTO labels VALUES (2,1);
+            INSERT INTO recipients VALUES (1,2), (2,1), (2,2), (3,1);
             """
         )
     }

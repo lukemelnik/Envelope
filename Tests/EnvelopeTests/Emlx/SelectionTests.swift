@@ -82,4 +82,34 @@ extension SelectionTests {
         let data = Data("\(source.utf8.count)\n\(source)".utf8)
         #expect(throws: expected) { try Content(emlx: data) }
     }
+
+    @Test("HTML is the alternative HTML part, and the body keeps the plain text")
+    func htmlAlternative() throws {
+        func content(_ mime: String) throws -> Content {
+            let payload = Data(mime.utf8)
+            return try Content(emlx: Data("\(payload.count)\n".utf8) + payload)
+        }
+        let alternative = try content(
+            """
+            Content-Type: multipart/alternative; boundary=b
+
+            --b
+            Content-Type: text/plain
+
+            This email is best viewed in HTML.
+            --b
+            Content-Type: text/html
+
+            <p>Real content</p>
+            --b--
+            """
+        )
+        #expect(alternative.mediaType == "text/plain")
+        #expect(alternative.body.hasPrefix("This email is best viewed"))
+        #expect(alternative.html?.contains("<p>Real content</p>") == true)
+        #expect(try content("Subject: Plain\n\nHello").html == nil)
+        let htmlOnly = try content("Subject: Html\nContent-Type: text/html\n\n<b>Hi</b>")
+        #expect(htmlOnly.mediaType == "text/html")
+        #expect(htmlOnly.html == htmlOnly.body)
+    }
 }

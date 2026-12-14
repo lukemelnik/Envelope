@@ -35,6 +35,12 @@ public struct Content: Sendable, Hashable {
     ///
     /// The value is `text/plain`, or `text/html` for a message without a plain-text body.
     public let mediaType: String
+    /// The decoded HTML body, or `nil` if the message has no HTML body.
+    ///
+    /// For alternative parts, the parser selects the last HTML part, even if a plain-text part exists.
+    /// The value equals ``body`` when ``mediaType`` is `text/html`.
+    /// Use it when the plain-text part is only a stub, such as "This email is best viewed in HTML."
+    public let html: String?
     /// The parts that supply a filename, including inline parts such as images,
     /// and the parts whose content Mail stores outside the `.emlx` file, in source order.
     ///
@@ -51,6 +57,7 @@ public struct Content: Sendable, Hashable {
     ///
     /// For alternative parts, the parser selects the last plain-text part,
     /// or the last HTML part if there is no plain-text part.
+    /// ``html`` comes from the same walk, but prefers the last HTML part.
     /// A damaged part does not stop the parse when another part supplies the body.
     /// A part that Mail stores separately cannot supply the body.
     /// - Parameters:
@@ -86,6 +93,11 @@ public struct Content: Sendable, Hashable {
         headers = message.headers.map { Header(name: $0.name, value: $0.value) }
         body = selected.body
         mediaType = selected.mediaType
+        if selected.mediaType == "text/html" {
+            html = selected.body
+        } else {
+            html = Self.select(message, preferring: "text/html").flatMap { $0.mediaType == "text/html" ? $0.body : nil }
+        }
         attachments = Self.attachments(message)
         messageID = message.header("message-id").map(Self.unbracketed)
         if let expectedMessageID, expectedMessageID.contains("@") {

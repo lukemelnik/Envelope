@@ -109,6 +109,30 @@ extension MailTests {
             #expect(throws: MailError.storeChanged) { try database.search(stale) }
         }
 
+        @Test("Recipient filter matches any recipient address without regard to case")
+        func recipientFilterMatchesAnyRecipient() throws {
+            let database = try Database(root: store.root)
+            #expect(try database.fetch(.init(recipient: "BOB@")).map(\.id.rowID) == [2, 1])
+            #expect(try database.fetch(.init(recipient: "alice")).map(\.id.rowID) == [3, 2])
+            #expect(try database.fetch(.init(recipient: "nobody@example.com")).isEmpty)
+            #expect(try database.fetch(.init(sender: "bob", recipient: "alice")).map(\.id.rowID) == [3])
+            #expect(try database.fetch(.init(sender: "alice", recipient: "alice")).map(\.id.rowID) == [2])
+            #expect(try database.search(.init(recipient: "example.com")).records.map(\.id.rowID) == [3, 2, 1])
+        }
+
+        @Test("A missing recipients table fails only searches that use the filter")
+        func missingRecipientsTableFailsQuery() throws {
+            try store.execute("DROP TABLE recipients")
+            let database = try Database(root: store.root)
+            #expect(try database.fetch(.init()).count == 3)
+            #expect {
+                try database.fetch(.init(recipient: "alice"))
+            } throws: { error in
+                if case MailError.queryFailed = error { return true }
+                return false
+            }
+        }
+
         @Test("Substring search ignores case beyond ASCII")
         func substringSearchIgnoresCaseBeyondASCII() throws {
             try store.execute(

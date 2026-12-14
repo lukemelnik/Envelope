@@ -1,6 +1,12 @@
 extension Content {
     /// Selects the body text and its media type.
-    static func select(_ part: Part) -> (body: String, mediaType: String)? {
+    ///
+    /// - Parameters:
+    ///   - part: The part to search.
+    ///   - preferred: The media type that an alternative part prefers; the other text type is the fallback.
+    static func select(_ part: Part, preferring preferred: String = "text/plain") -> (body: String, mediaType: String)? {
+        let fallback = preferred == "text/plain" ? "text/html" : "text/plain"
+        let select = { (part: Part) in Self.select(part, preferring: preferred) }
         guard !part.isAttachment, part.failure == nil else { return nil }
         if let text = part.text, ["text/plain", "text/html"].contains(part.mediaType) {
             return (text, part.mediaType)
@@ -16,7 +22,7 @@ extension Content {
         }
         if part.mediaType == "multipart/alternative" {
             let candidates = part.children.compactMap(select)
-            return candidates.last { $0.mediaType == "text/plain" } ?? candidates.last { $0.mediaType == "text/html" }
+            return candidates.last { $0.mediaType == preferred } ?? candidates.last { $0.mediaType == fallback }
         }
         if part.mediaType == "multipart/signed" {
             return part.children.first.flatMap(select)

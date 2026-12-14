@@ -13,6 +13,10 @@ extension Message {
 
         /// A substring of the sender address to match without regard to case.
         public var sender: String?
+        /// A substring of any recipient address to match without regard to case.
+        ///
+        /// A message matches when any of its To, Cc, or Bcc addresses contains the substring.
+        public var recipient: String?
         /// A substring of the subject to match without regard to case.
         public var subject: String?
         /// The identifier of a mailbox that holds the message or applies it as a label.
@@ -49,6 +53,7 @@ extension Message {
         /// Creates a search request.
         /// - Parameters:
         ///   - sender: A substring of the sender address to match without regard to case.
+        ///   - recipient: A substring of any recipient address to match without regard to case.
         ///   - subject: A substring of the subject to match without regard to case.
         ///   - mailboxID: The identifier of a mailbox that holds the message or applies it as a label.
         ///   - homeMailboxIDs: The mailboxes whose messages the search can return, or `nil` for all mailboxes.
@@ -59,6 +64,7 @@ extension Message {
         ///   - cursor: The position after which results start, or `nil` for the first page.
         public init(
             sender: String? = nil,
+            recipient: String? = nil,
             subject: String? = nil,
             mailboxID: Mailbox.ID? = nil,
             homeMailboxIDs: Set<Mailbox.ID>? = nil,
@@ -69,6 +75,7 @@ extension Message {
             cursor: Cursor? = nil
         ) {
             self.sender = sender
+            self.recipient = recipient
             self.subject = subject
             self.mailboxID = mailboxID
             self.homeMailboxIDs = homeMailboxIDs
@@ -120,6 +127,15 @@ extension Message {
             if let sender {
                 conditions.append(Self.contains("a.address", sender))
                 bindings.append(.text(sender))
+            }
+            if let recipient {
+                conditions.append(
+                    """
+                    EXISTS (SELECT 1 FROM recipients r JOIN addresses ra ON ra.ROWID = r.address \
+                    WHERE r.message = m.ROWID AND \(Self.contains("ra.address", recipient)))
+                    """
+                )
+                bindings.append(.text(recipient))
             }
             if let subject {
                 conditions.append(Self.contains("s.subject", subject))
