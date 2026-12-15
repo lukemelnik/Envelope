@@ -57,6 +57,8 @@ public struct Message: Sendable, Hashable, Identifiable {
     public let subject: String?
     /// The sender address in the index, if any.
     public let sender: String?
+    /// The sender's name in the index, if Mail records one.
+    public let senderName: String?
     /// The date that Mail received the message.
     public let date: Date
     /// A Boolean value that indicates whether the index marks the message as read.
@@ -87,5 +89,6 @@ public struct Message: Sendable, Hashable, Identifiable {
         receivedTimestamp = date
         isRead = row.integer(6) == 1
         messageID = row.text(7)
+        senderName = row.text(8).flatMap { $0.isEmpty ? nil : $0 }
     }
 }

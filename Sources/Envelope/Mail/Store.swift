@@ -115,6 +115,16 @@ public actor Store {
         public let request: Message.FetchRequest
     }
 
+    /// The number of matching messages from one sender.
+    public struct SenderCount: Sendable, Hashable {
+        /// The sender's address in lowercase, or `nil` for messages without one.
+        public let address: String?
+        /// One of the names that the index records for the address, if any.
+        public let name: String?
+        /// The number of matching messages.
+        public let count: Int
+    }
+
     /// The contents of a message file, and the index record that located it.
     public struct MessageFile: Sendable {
         /// The current index record of the message.
@@ -166,6 +176,26 @@ public actor Store {
         ///   a ``MailError`` if the index cannot be read, or `CancellationError`.
         public func fetch(_ request: Message.FetchRequest) throws -> [Message] {
             try database.fetch(request)
+        }
+
+        /// Returns the number of messages that match a request. Pagination does not apply.
+        /// - Parameter request: The filters.
+        /// - Returns: The number of matching messages.
+        /// - Throws: A ``Message/FetchRequest/ValidationError`` if the request is invalid,
+        ///   a ``MailError`` if the index cannot be read, or `CancellationError`.
+        public func count(_ request: Message.FetchRequest) throws -> Int {
+            try database.count(request)
+        }
+
+        /// Returns the senders of the messages that match a request. Pagination does not apply.
+        /// - Parameters:
+        ///   - request: The filters.
+        ///   - limit: The maximum number of senders.
+        /// - Returns: The senders, with the most messages first.
+        /// - Throws: A ``Message/FetchRequest/ValidationError`` if the request is invalid,
+        ///   a ``MailError`` if the index cannot be read, or `CancellationError`.
+        public func senderCounts(_ request: Message.FetchRequest, limit: Int) throws -> [SenderCount] {
+            try database.senderCounts(request, limit: limit)
         }
 
         /// Returns the current values of a message from an earlier search.

@@ -277,14 +277,68 @@ extension MailTests {
             #expect(throws: MailError.storeChanged) { try database.fetch(.init(homeMailboxIDs: [.v10(1), other])) }
         }
 
+        @Test("A filter matches any of its terms and leaves out the excluded ones")
+        func termsCombine() throws {
+            let database = try Database(root: store.root)
+            func rows(_ change: (inout Message.FetchRequest) -> Void) throws -> [Int64] {
+                var request = Message.FetchRequest()
+                change(&request)
+                let rows = try database.fetch(request).map(\.id.rowID)
+                #expect(try database.count(request) == rows.count)
+                return rows
+            }
+            #expect(
+                try rows {
+                    $0.sender = "ALICE"; $0.otherSenders = ["bob"]
+                } == [3, 2, 1]
+            )
+            #expect(try rows { $0.otherSubjects = ["100%", "nothing"] } == [2, 1])
+            #expect(try rows { $0.excludedSenders = ["alice"] } == [3])
+            #expect(try rows { $0.excludedSubjects = ["budget", "é"] } == [3])
+            #expect(
+                try rows {
+                    $0.sender = "example.com"; $0.excludedSubjects = ["other"]; $0.isRead = true
+                } == [2]
+            )
+            // Messages without a sender or a subject have nothing to exclude.
+            try store.execute("INSERT INTO messages VALUES (4,1,NULL,NULL,400,0,'four@example.com')")
+            #expect(
+                try rows {
+                    $0.excludedSenders = ["alice"]; $0.excludedSubjects = ["budget"]
+                } == [4, 3]
+            )
+        }
+
+        @Test("Sender names are returned, matched and counted")
+        func senderNames() throws {
+            #expect(try Database(root: store.root).fetch(.init()).allSatisfy { $0.senderName == nil })
+            try store.execute(
+                """
+                ALTER TABLE addresses ADD COLUMN comment TEXT;
+                UPDATE addresses SET comment = 'Status Monitor' WHERE ROWID = 1;
+                INSERT INTO addresses VALUES (3, 'Alice@Example.com', '');
+                INSERT INTO messages VALUES (4,1,2,3,400,0,'four@example.com');
+                """
+            )
+            let database = try Database(root: store.root)
+            let named = try database.fetch(.init(sender: "monitor"))
+            #expect(named.map(\.id.rowID) == [2, 1])
+            #expect(named.first?.senderName == "Status Monitor")
+            let counts = try database.senderCounts(.init(), limit: 5)
+            #expect(counts.map(\.address) == ["alice@example.com", "bob@example.com"])
+            #expect(counts.map(\.name) == ["Status Monitor", nil])
+            #expect(counts.map(\.count) == [3, 1])
+            #expect(try database.senderCounts(.init(), limit: 1).count == 1)
+        }
+
         @Test("Home mailbox identifiers are bound in ascending order")
         func homeMailboxIdentifiersAreBound() {
             let request = Message.FetchRequest(homeMailboxIDs: [.v10(7), .v10(3)])
-            let (sql, bindings) = request.statement(matchesLabels: true, countOnly: true)
+            let (sql, bindings) = request.statement(matchesLabels: true, output: .count)
             #expect(sql.contains("m.mailbox IN (?, ?)"))
             #expect(bindings.map { "\($0)" } == ["\(Database.Binding.integer(3))", "\(Database.Binding.integer(7))"])
             let empty = Message.FetchRequest(homeMailboxIDs: [])
-            #expect(empty.statement(matchesLabels: true, countOnly: true).sql.contains("WHERE 0"))
+            #expect(empty.statement(matchesLabels: true, output: .count).sql.contains("WHERE 0"))
         }
 
         @Test("Search results report the local index coverage of their scope")

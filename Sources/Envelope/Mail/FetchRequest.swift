@@ -11,14 +11,28 @@ extension Message {
         /// The largest limit that a request can set.
         public static let maximumLimit = 100
 
-        /// A substring of the sender address to match without regard to case.
+        /// A substring of the sender's address or name to match without regard to case.
+        ///
+        /// Names match only if the index records them.
         public var sender: String?
+        /// More substrings of the sender's address or name.
+        ///
+        /// A message matches when its sender matches ``sender`` or any of these.
+        public var otherSenders: [String] = []
+        /// Substrings of the sender's address or name that a message must not match.
+        public var excludedSenders: [String] = []
         /// A substring of any recipient address to match without regard to case.
         ///
         /// A message matches when any of its To, Cc, or Bcc addresses contains the substring.
         public var recipient: String?
         /// A substring of the subject to match without regard to case.
         public var subject: String?
+        /// More substrings of the subject.
+        ///
+        /// A message matches when its subject matches ``subject`` or any of these.
+        public var otherSubjects: [String] = []
+        /// Substrings of the subject that a message must not match.
+        public var excludedSubjects: [String] = []
         /// The identifier of a mailbox that holds the message or applies it as a label.
         public var mailboxID: Mailbox.ID?
         /// The mailboxes whose messages the search can return, or `nil` for all mailboxes.
@@ -114,25 +128,51 @@ extension Message {
             return "\(containsFunction)(\(column), ?)"
         }
 
+        /// What a statement returns.
+        enum Output: Equatable {
+            /// One page of messages.
+            case page
+            /// The number of matches, without pagination.
+            case count
+            /// The number of matches for each sender, largest first.
+            case senders(limit: Int)
+        }
+
         /// Returns the SQL for the request and its bound values, in placeholder order.
         /// - Parameters:
         ///   - matchesLabels: Whether the mailbox filter also matches label membership.
-        ///   - countOnly: Whether the statement counts the matches without pagination.
-        func statement(matchesLabels: Bool, countOnly: Bool = false) -> (
+        ///   - hasNames: Whether the index records sender names.
+        ///   - output: What the statement returns.
+        func statement(matchesLabels: Bool, hasNames: Bool = false, output: Output = .page) -> (
             sql: String, bindings: [Database.Binding]
         ) {
+            /// Returns a subquery for the addresses that match any of the terms.
+            func matchingAddresses(_ terms: [String]) -> (sql: String, bindings: [Database.Binding]) {
+                let columns = hasNames ? ["address", "comment"] : ["address"]
+                let matches = terms.flatMap { term in columns.map { (Self.contains($0, term), Database.Binding.text(term)) } }
+                return (
+                    "SELECT ROWID FROM addresses WHERE \(matches.map(\.0).joined(separator: " OR "))", matches.map(\.1)
+                )
+            }
+
+            let senders = (sender.map { [$0] } ?? []) + otherSenders
+            let subjects = (subject.map { [$0] } ?? []) + otherSubjects
             var conditions: [String] = []
             var bindings: [Database.Binding] = []
 
             // Address filters match the addresses table once, then compare row IDs for each message,
             // instead of reading and lowercasing an address for every message in the scan.
-            if let sender {
+            if !senders.isEmpty {
                 // The unary `+` keeps the newest-first scan if Mail indexes the sender column,
                 // so a term that matches many addresses still stops after one page.
-                conditions.append(
-                    "+m.sender IN (SELECT ROWID FROM addresses WHERE \(Self.contains("address", sender)))"
-                )
-                bindings.append(.text(sender))
+                let addresses = matchingAddresses(senders)
+                conditions.append("+m.sender IN (\(addresses.sql))")
+                bindings += addresses.bindings
+            }
+            if !excludedSenders.isEmpty {
+                let addresses = matchingAddresses(excludedSenders)
+                conditions.append("(m.sender IS NULL OR m.sender NOT IN (\(addresses.sql)))")
+                bindings += addresses.bindings
             }
             if let recipient {
                 conditions.append(
@@ -143,8 +183,13 @@ extension Message {
                 )
                 bindings.append(.text(recipient))
             }
-            if let subject {
-                conditions.append(Self.contains("s.subject", subject))
+            if !subjects.isEmpty {
+                conditions.append("(\(subjects.map { Self.contains("s.subject", $0) }.joined(separator: " OR ")))")
+                bindings += subjects.map { .text($0) }
+            }
+            for subject in excludedSubjects {
+                // A message without a subject has nothing to exclude.
+                conditions.append("NOT COALESCE(\(Self.contains("s.subject", subject)), 0)")
                 bindings.append(.text(subject))
             }
             if let mailboxID {
@@ -187,28 +232,39 @@ extension Message {
                 conditions.append("m.ROWID = ?")
                 bindings.append(.integer(rowID))
             }
-            if let cursor, !countOnly {
+            if let cursor, output == .page {
                 // Results are newest first, so the next page starts below the cursor.
                 conditions.append("(m.date_received < ? OR (m.date_received = ? AND m.ROWID < ?))")
                 bindings += [.double(cursor.receivedTimestamp), .double(cursor.receivedTimestamp), .integer(cursor.rowID)]
             }
-            if !countOnly {
+            if output == .page {
                 // One extra row shows whether another page follows.
                 bindings.append(.integer(Int64(limit) + 1))
             }
 
             let whereClause =
                 conditions.isEmpty ? "" : "WHERE " + conditions.joined(separator: " AND ")
-            let columns =
-                countOnly
-                ? "COUNT(*)" : "m.ROWID, m.mailbox, b.url, s.subject, a.address, m.date_received, m.read, m.message_id"
-            let pagination = countOnly ? "" : "ORDER BY m.date_received DESC, m.ROWID DESC LIMIT ?"
+            let name = hasNames ? "a.comment" : "NULL"
+            let columns: String
+            let tail: String
+            switch output {
+            case .page:
+                columns =
+                    "m.ROWID, m.mailbox, b.url, s.subject, a.address, m.date_received, m.read, m.message_id, \(name)"
+                tail = "ORDER BY m.date_received DESC, m.ROWID DESC LIMIT ?"
+            case .count:
+                columns = "COUNT(*)"
+                tail = ""
+            case .senders:
+                columns = "m.sender AS sender, COUNT(*) AS total"
+                tail = "GROUP BY m.sender"
+            }
             // Both pages and counts exclude messages whose home mailbox is missing.
             var joins = ["JOIN mailboxes b ON b.ROWID = m.mailbox"]
-            if !countOnly || subject != nil {
+            if output == .page || !subjects.isEmpty || !excludedSubjects.isEmpty {
                 joins.append("LEFT JOIN subjects s ON s.ROWID = m.subject")
             }
-            if !countOnly {
+            if output == .page {
                 joins.append("LEFT JOIN addresses a ON a.ROWID = m.sender")
             }
             let sql = """
@@ -216,9 +272,20 @@ extension Message {
                 FROM messages m
                 \(joins.joined(separator: "\n"))
                 \(whereClause)
-                \(pagination)
+                \(tail)
                 """
-            return (sql, bindings)
+            guard case .senders(let limit) = output else { return (sql, bindings) }
+            // The index has one address row for each name that an address used.
+            // Counting by row first leaves few addresses to read and fold.
+            let merged = """
+                SELECT lower(a.address) AS address, MAX(\(name)), SUM(g.total) AS total
+                FROM (\(sql)) g
+                LEFT JOIN addresses a ON a.ROWID = g.sender
+                GROUP BY lower(a.address)
+                ORDER BY total DESC, address
+                LIMIT \(limit)
+                """
+            return (merged, bindings)
         }
     }
 }

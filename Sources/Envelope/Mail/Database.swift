@@ -206,7 +206,7 @@ final class Database {
             do {
                 let scope = Message.FetchRequest(mailboxID: request.mailboxID, homeMailboxIDs: request.homeMailboxIDs)
                 let matchesLabels = try request.mailboxID != nil && hasLabels
-                let (sql, bindings) = scope.statement(matchesLabels: matchesLabels, countOnly: true)
+                let (sql, bindings) = scope.statement(matchesLabels: matchesLabels, output: .count)
                 count = Int(try query(sql, bindings) { $0.integer(0) ?? 0 }.first ?? 0)
             } catch MailError.queryTimedOut {
                 count = nil
@@ -234,6 +234,44 @@ final class Database {
     /// Returns one page of the messages that match a request,
     /// and whether more messages follow it.
     private func fetchPage(_ request: Message.FetchRequest) throws -> (records: [Message], hasMore: Bool) {
+        try check(request)
+        let (sql, bindings) = request.statement(matchesLabels: try hasLabels, hasNames: hasNames)
+        var records = try query(sql, bindings) { try Message($0, store: versionURL.lastPathComponent) }
+        let hasMore = records.count > request.limit
+        if hasMore { records.removeLast(records.count - request.limit) }
+        return (records, hasMore)
+    }
+
+    /// Returns the number of messages that match a request, without pagination.
+    func count(_ request: Message.FetchRequest) throws -> Int {
+        try readTransaction {
+            try check(request)
+            let (sql, bindings) = request.statement(matchesLabels: try hasLabels, hasNames: hasNames, output: .count)
+            return Int(try query(sql, bindings) { $0.integer(0) ?? 0 }.first ?? 0)
+        }
+    }
+
+    /// Returns the senders of the messages that match a request, with the most messages first.
+    func senderCounts(_ request: Message.FetchRequest, limit: Int) throws -> [Store.SenderCount] {
+        try readTransaction {
+            try check(request)
+            let (sql, bindings) = request.statement(
+                matchesLabels: try hasLabels,
+                hasNames: hasNames,
+                output: .senders(limit: max(1, limit))
+            )
+            return try query(sql, bindings) {
+                Store.SenderCount(
+                    address: $0.text(0),
+                    name: $0.text(1).flatMap { $0.isEmpty ? nil : $0 },
+                    count: Int($0.integer(2) ?? 0)
+                )
+            }
+        }
+    }
+
+    /// Checks the values of a request, and that its identifiers are from this store.
+    private func check(_ request: Message.FetchRequest) throws {
         try request.validate()
         // A row identifier names a different message in another store.
         if let cursor = request.cursor, cursor.store != versionURL.lastPathComponent {
@@ -253,11 +291,6 @@ final class Database {
         {
             throw MailError.storeChanged
         }
-        let (sql, bindings) = request.statement(matchesLabels: try hasLabels)
-        var records = try query(sql, bindings) { try Message($0, store: versionURL.lastPathComponent) }
-        let hasMore = records.count > request.limit
-        if hasMore { records.removeLast(records.count - request.limit) }
-        return (records, hasMore)
     }
 
     /// Returns the current values of a message from an earlier search.
@@ -277,6 +310,11 @@ final class Database {
         }
         return record
     }
+
+    /// Whether the `addresses` table has the `comment` column, where Mail records names.
+    private lazy var hasNames: Bool = {
+        (try? query("SELECT comment FROM addresses LIMIT 0") { _ in }) != nil
+    }()
 
     /// A Boolean value that indicates whether the store has a `labels` table.
     ///
