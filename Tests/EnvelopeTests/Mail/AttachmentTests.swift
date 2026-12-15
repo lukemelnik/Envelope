@@ -100,6 +100,14 @@ extension MailTests {
             #expect(attachment.filename == "note.txt")
         }
 
+        @Test("A file that holds another message throws")
+        func mismatchedMessage() async throws {
+            let mailStore = try write(Self.mixed.replacingOccurrences(of: "<one@example.com>", with: "<two@example.com>"))
+            await #expect(throws: EmlxError.messageMismatch) {
+                try await mailStore.attachment(for: identifier, at: 0, maximumSize: 1_000)
+            }
+        }
+
         @Test("An unsupported transfer encoding throws")
         func unsupportedEncoding() async throws {
             let mailStore = try write(Self.mixed.replacingOccurrences(of: "base64\n", with: "uuencode\n"))

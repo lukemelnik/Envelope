@@ -116,7 +116,7 @@ public struct Content: Sendable, Hashable {
     }
 
     /// Removes white space and angle brackets from the ends of a Message-ID.
-    private static func unbracketed(_ messageID: String) -> String {
+    static func unbracketed(_ messageID: String) -> String {
         messageID.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "<>"))
     }
 

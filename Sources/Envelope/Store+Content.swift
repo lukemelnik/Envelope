@@ -66,6 +66,12 @@ extension Store {
             } catch let failure as Failure {
                 throw Content.error(for: failure)
             }
+            // As in content(for:), the file must hold the message that the index names.
+            if let expected = record.messageID, expected.contains("@") {
+                guard message.header("message-id").map(Content.unbracketed) == Content.unbracketed(expected) else {
+                    throw EmlxError.messageMismatch
+                }
+            }
             let entries = Content.attachmentParts(message)
             guard entries.indices.contains(index) else { throw MailError.attachmentNotFound }
             let (attachment, part) = entries[index]
