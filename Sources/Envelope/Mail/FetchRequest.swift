@@ -124,15 +124,21 @@ extension Message {
             var conditions: [String] = []
             var bindings: [Database.Binding] = []
 
+            // Address filters match the addresses table once, then compare row IDs for each message,
+            // instead of reading and lowercasing an address for every message in the scan.
             if let sender {
-                conditions.append(Self.contains("a.address", sender))
+                // The unary `+` keeps the newest-first scan if Mail indexes the sender column,
+                // so a term that matches many addresses still stops after one page.
+                conditions.append(
+                    "+m.sender IN (SELECT ROWID FROM addresses WHERE \(Self.contains("address", sender)))"
+                )
                 bindings.append(.text(sender))
             }
             if let recipient {
                 conditions.append(
                     """
-                    EXISTS (SELECT 1 FROM recipients r JOIN addresses ra ON ra.ROWID = r.address \
-                    WHERE r.message = m.ROWID AND \(Self.contains("ra.address", recipient)))
+                    EXISTS (SELECT 1 FROM recipients r WHERE r.message = m.ROWID AND r.address IN \
+                    (SELECT ROWID FROM addresses WHERE \(Self.contains("address", recipient))))
                     """
                 )
                 bindings.append(.text(recipient))
@@ -202,7 +208,7 @@ extension Message {
             if !countOnly || subject != nil {
                 joins.append("LEFT JOIN subjects s ON s.ROWID = m.subject")
             }
-            if !countOnly || sender != nil {
+            if !countOnly {
                 joins.append("LEFT JOIN addresses a ON a.ROWID = m.sender")
             }
             let sql = """
