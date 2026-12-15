@@ -35,14 +35,42 @@ extension Content {
 
     /// Returns the attachments of a part and the parts that it contains.
     static func attachments(_ part: Part) -> [Attachment] {
-        var attachments: [Attachment] = []
+        attachmentParts(part).map(\.attachment)
+    }
+
+    /// Returns the attachments of a message with the parts that they describe, in the order of ``attachments(_:)``.
+    /// - Parameters:
+    ///   - part: The root entity of a message.
+    ///   - section: The section number of `part`, which is empty for a multipart root.
+    static func attachmentParts(_ part: Part, section: String? = nil) -> [(attachment: Attachment, part: Part)] {
+        let section = section ?? (part.mediaType.hasPrefix("multipart/") ? "" : "1")
+        var attachments: [(attachment: Attachment, part: Part)] = []
         if part.filename != nil || part.isStoredSeparately {
             attachments.append(
-                Attachment(mediaType: part.mediaType, filename: part.filename, isStoredSeparately: part.isStoredSeparately)
+                (
+                    Attachment(
+                        mediaType: part.mediaType,
+                        filename: part.filename,
+                        isStoredSeparately: part.isStoredSeparately,
+                        section: section
+                    ),
+                    part
+                )
             )
         }
         // An attached message is one attachment, not a container of exposed files.
-        if !part.isAttachment { attachments += part.children.flatMap(Self.attachments) }
+        if !part.isAttachment {
+            for (index, child) in part.children.enumerated() {
+                let childSection: String
+                if part.mediaType == "message/rfc822" {
+                    // The embedded message continues the numbering below its container.
+                    childSection = child.mediaType.hasPrefix("multipart/") ? section : section + ".1"
+                } else {
+                    childSection = section.isEmpty ? "\(index + 1)" : "\(section).\(index + 1)"
+                }
+                attachments += attachmentParts(child, section: childSection)
+            }
+        }
         return attachments
     }
 

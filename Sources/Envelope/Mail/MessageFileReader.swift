@@ -37,6 +37,26 @@ final class MessageFileReader: Sendable {
         cancellation: Cancellation = Cancellation(),
         parse: (Data) throws -> T
     ) throws -> T {
+        try readFile(message, version: version, cancellation: cancellation) { data, _ in try parse(data) }
+    }
+
+    /// Reads the file of a message and parses its data and location.
+    ///
+    /// This method behaves like ``read(_:version:cancellation:parse:)``,
+    /// and also passes the location of the file that it read to the parse closure.
+    /// - Parameters:
+    ///   - message: The message to read.
+    ///   - version: The store directory from ``Database/versionURL``.
+    ///   - cancellation: A signal that stops the read.
+    ///   - parse: A closure that parses the file data, given the location of the file.
+    /// - Returns: The value that `parse` returns.
+    /// - Throws: The errors of ``read(_:version:cancellation:parse:)``.
+    func readFile<T>(
+        _ message: Message,
+        version: URL,
+        cancellation: Cancellation = Cancellation(),
+        parse: (Data, URL) throws -> T
+    ) throws -> T {
         try cancellation.check()
         // A row identifier names a different message in another store.
         guard version.resolvingSymlinksInPath().lastPathComponent == message.id.store else {
@@ -157,7 +177,7 @@ final class MessageFileReader: Sendable {
         in mailbox: URL,
         version: URL,
         cancellation: Cancellation,
-        parse: (Data) throws -> T
+        parse: (Data, URL) throws -> T
     ) throws -> T {
         try cancellation.check()
         guard url.isContained(in: mailbox), url.isContained(in: version) else {
@@ -172,7 +192,7 @@ final class MessageFileReader: Sendable {
         }
 
         try cancellation.check()
-        let result = try parse(Data(contentsOf: url))
+        let result = try parse(Data(contentsOf: url), url)
         try cancellation.check()
         return result
     }

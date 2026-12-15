@@ -35,6 +35,12 @@ public enum MailError: LocalizedError, Hashable {
     case messageFileTooLarge
     /// The message file is not a regular file.
     case messageFileNotRegular
+    /// The message has no attachment at the index.
+    case attachmentNotFound
+    /// Mail stores the attachment in a separate file that is not on this Mac.
+    case attachmentNotDownloaded
+    /// The attachment is larger than the limit, with its size and the limit in bytes.
+    case attachmentTooLarge(size: Int, limit: Int)
     /// Envelope cannot map the mailbox URL to a folder in the store.
     case unsupportedMailbox
     /// The mailbox has only a `.partial.emlx` file for the message.
@@ -82,6 +88,12 @@ public enum MailError: LocalizedError, Hashable {
             return "The local message file is larger than the 32 MiB read limit."
         case .messageFileNotRegular:
             return "The local message file is not a regular file."
+        case .attachmentNotFound:
+            return "The message has no attachment at that index."
+        case .attachmentNotDownloaded:
+            return "The attachment is not on this Mac. Open the message in Mail to download it."
+        case .attachmentTooLarge(let size, let limit):
+            return "The attachment is \(size) bytes, which is larger than the limit of \(limit) bytes."
         case .unsupportedMailbox:
             return "The mailbox storage location is not supported."
         case .partialMessage:

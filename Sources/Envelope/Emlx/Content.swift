@@ -25,6 +25,13 @@ public struct Content: Sendable, Hashable {
         /// when it keeps some parts, such as attachments and inline images, in separate files.
         /// The `.emlx` file keeps the headers of these parts, but not their content.
         public let isStoredSeparately: Bool
+        /// The IMAP-style section number of the part, such as `2` or `1.2`.
+        ///
+        /// The parts of a multipart message are numbered from `1`,
+        /// and the parts of a nested multipart are numbered below the number of their container.
+        /// A message that is not multipart has one part, `1`.
+        /// Mail names the folder of a separately stored part with this number.
+        public let section: String
     }
 
     /// The header fields of the message, in source order.
@@ -114,7 +121,7 @@ public struct Content: Sendable, Hashable {
     }
 
     /// Returns the public error for a parser failure.
-    private static func error(for failure: Failure) -> EmlxError {
+    static func error(for failure: Failure) -> EmlxError {
         switch failure {
         case .malformed(let reason): return .malformedMessage(reason)
         case .unsupported(let reason): return .unsupportedMessage(reason)

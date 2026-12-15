@@ -185,8 +185,10 @@ When a mailbox has no complete `.emlx` file for a message,
 the store reads its `.partial.emlx` file,
 with the same containment and size checks as a complete file.
 Each entry in `Content.attachments` has `isStoredSeparately`,
-which tells whether the file leaves out the part's content;
-Envelope does not read the separate files.
+which tells whether the file leaves out the part's content.
+`Store.attachment(for:at:maximumSize:)` returns the decoded bytes of the attachment at an index in that list,
+from the `.emlx` file or from the separate file in the mailbox's `Attachments` folder,
+and throws `MailError.attachmentNotDownloaded` if Mail has not stored the separate file on this Mac.
 If the partial file does not include the body, `Content` throws `EmlxError.partialMessage`.
 
 Run several queries in one snapshot of the index with `withSnapshot`.

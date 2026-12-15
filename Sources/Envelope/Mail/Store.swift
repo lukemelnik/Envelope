@@ -184,7 +184,7 @@ public actor Store {
     /// The limits that apply to each operation.
     public nonisolated let configuration: Configuration
 
-    private let files = MessageFileReader()
+    let files = MessageFileReader()
     private nonisolated let executor = QueueExecutor(label: "me.mattt.Envelope.mail")
 
     /// The executor that runs the store's operations on its private dispatch queue.
